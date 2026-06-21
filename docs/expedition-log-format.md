@@ -184,22 +184,22 @@ Conventions assumed for Expedition values (sailing-instrument norms):
 | 4  | TWA | True wind angle (boat-referenced) | deg, signed | −179.8–179.7 | **130306** *Wind Data* | Reference = `True (boat referenced)` (3) — see §7.2 |
 | 5  | TWS | True wind speed | knots | 0–25.89 | **130306** *Wind Data* | Wind Speed (m/s) |
 | 6  | TWD | True wind direction | deg true, 0–360 | 0–360 | **130306** *Wind Data* | Reference = `True (ground referenced)` — see §7.2 |
-| 13 | HDG | Heading | deg true, 0–360 | 0–359.9 | **127250** *Vessel Heading* | Heading (rad); set Reference field accordingly [VERIFY true vs magnetic] |
+| 13 | HDG | Heading | deg **true** (confirmed) | 0–359.9 | **127250** *Vessel Heading* | Heading (rad); Reference = `True`. Confirmed true: mean(HDG−COG) ≈ 1.5° on straight legs (a magnetic heading would offset ~15.5° from true COG). |
 | 15 | SeaTemp | Sea/water temperature | °C | 12.37–16.09 | **130316** *Temperature, Extended* (or 130312) | Temperature (K); Source = `Sea Temperature` |
-| 17 | Depth | Water depth | m **[VERIFY: m vs ft]** | 2.38–258.04 | **128267** *Water Depth* | Depth (m); offset field separate |
+| 17 | Depth | Water depth | **metres** (confirmed) | 2.38–258.04 | **128267** *Water Depth* | Depth (m); offset field separate. Confirmed metres: global max 258 ⇒ ~78 m if feet, far too shallow for these basins (real soundings exceed 600 ft / 180 m). |
 | 18 | Heel | Heel / roll | deg, signed | −44.03–35.27 | **127257** *Attitude* | Roll (rad) |
 | 19 | Trim | Fore/aft trim / pitch | deg, signed | −4.82–1.94 | **127257** *Attitude* | Pitch (rad) |
 | 20 | Rudder | Rudder angle | deg, signed | −45.54–45.72 | **127245** *Rudder* | Position (rad) |
-| 32 | ROT | Rate of turn | deg/s **[VERIFY: /s vs /min]** | −17.04–18.44 | **127251** *Rate of Turn* | Rate (rad/s) |
+| 32 | ROT | Rate of turn | **deg/s** (confirmed) | −17.04–18.44 | **127251** *Rate of Turn* | Rate (rad/s). Confirmed deg/s: matches numerically-differentiated HDG ~1:1 during turns. |
 | 39 | GpsMethod | GNSS fix method/quality | enum | 1 | **129029** *GNSS Position Data* | Method/Type of system field |
 | 41 | PDOP | Position dilution of precision | ratio | 0.39–1.48 | **129539** *GNSS DOPs* | PDOP (and/or HDOP) |
 | 43 | GpsNum | Satellites in use | count | 13–20 | **129029** / **129540** | # of SVs |
-| 45 | Altitude | GNSS antenna altitude | m **[VERIFY datum]** | −59.21–−26.97 | **129029** *GNSS Position Data* | Altitude (m) |
+| 45 | Altitude | GNSS antenna altitude (masthead) | m, datum-offset | −59.21–−26.97 | — | **Ignore for playback.** Antenna is at the masthead (~65 ft / ~20 m above waterline); value carries a datum offset and is not meaningful for sailing. Do not emit. |
 | 46 | GeoSep | Geoidal separation | m | −18.53–0 | **129029** *GNSS Position Data* | Geoidal Separation (m) |
 | 47 | GpsMode | GNSS mode (2D/3D) | enum | 3 | **129029** | Mode/integrity field |
 | 48 | Lat | Latitude | decimal deg, +N | 47.527–47.713 | **129025** *Position Rapid Update* + **129029** | Latitude |
 | 49 | Lon | Longitude | decimal deg, +E | −122.512–−122.348 | **129025** + **129029** | Longitude |
-| 50 | COG | Course over ground | deg true, 0–360 | 0–360 | **129026** *COG & SOG, Rapid Update* | COG (rad); set COG Reference [VERIFY true vs mag] |
+| 50 | COG | Course over ground | deg **true** (confirmed) | 0–360 | **129026** *COG & SOG, Rapid Update* | COG (rad); COG Reference = `True` (GPS COG is true by definition) |
 | 51 | SOG | Speed over ground | knots | 0–9.06 | **129026** *COG & SOG, Rapid Update* | SOG (m/s) |
 | 146 | GPS time | GNSS UTC time | OLE date (days, UTC) | as Utc | **126992** / **129029** | GNSS time reference |
 | 167 | HPE | Horizontal position error | m | 5.41–9.33 | **129539** *GNSS DOPs* (approx) | No exact field; map to HDOP-derived or omit |
@@ -248,8 +248,10 @@ NMEA 2000 uses SI units with fixed scale factors. The reader/encoder must conver
 - degrees → radians: `× π/180`
 - °C → K: `+ 273.15`
 - OLE date → POSIX/N2K date+time (days/seconds): see §5.
-Resolve every **[VERIFY]** unit in §6 before shipping, because a wrong unit (e.g. depth in
-feet vs metres, ROT per-second vs per-minute) silently produces plausible-but-wrong N2K data.
+Resolve every **[VERIFY]** unit in §6 before shipping, because a wrong unit silently
+produces plausible-but-wrong N2K data. **Resolved from data + boat config:** depth is
+**metres** (ch 17), ROT is **deg/s** (ch 32), heading and COG are **true** (ch 13, 50),
+and altitude (ch 45) is **ignored** for playback (masthead antenna, datum-offset value).
 
 ### 7.5 Robustness requirements
 - Treat the file as channel-keyed; never assume column positions in data records.
@@ -262,10 +264,15 @@ feet vs metres, ROT per-second vs per-minute) silently produces plausible-but-wr
 
 ## 8. Open questions / to confirm
 
-- **Depth units** (ch 17): metres or feet? (Range 2.38–258 fits either for Puget Sound.)
-- **ROT units** (ch 32): deg/s or deg/min?
-- **Heading / COG reference** (ch 13, 50): true vs magnetic (affects PGN reference fields).
-- **Altitude datum** (ch 45): geoid vs ellipsoid; sign convention.
+Resolved (from data analysis + boat config):
+- **Depth units** (ch 17): **metres**. Across all logs the max is 258; in feet that would be
+  ~78 m, far too shallow for these basins (real soundings exceed 600 ft / ~180 m).
+- **ROT units** (ch 32): **deg/s** — matches numerically-differentiated heading ~1:1 in turns.
+- **Heading / COG reference** (ch 13, 50): **true** — mean(HDG−COG) ≈ 1.5° on straight legs.
+- **Altitude** (ch 45): GPS antenna is at the **masthead** (~65 ft / ~20 m above waterline);
+  value carries a datum offset and is **not used for sailing playback** — ignore it.
+
+Still open:
 - Whether `!Boat`/`!boat` ever carries a non-zero **boat id** in multi-boat logs (samples
   showed the registry sentinel only; data records began at channel `0`).
 - Behavior of optional/blank trailing fields if a value is ever empty (none observed).
@@ -475,7 +482,7 @@ Decoded:
 | 6  | TWD | 209.2 | 209.2°T wind direction |
 | 13 | HDG | 78.1 | 78.1°T heading |
 | 15 | SeaTemp | 15.85 | 15.85 °C |
-| 17 | Depth | 5.25 | 5.25 (m? [VERIFY]) |
+| 17 | Depth | 5.25 | 5.25 m water depth |
 | 18 | Heel | −1.44 | 1.44° to port |
 | 19 | Trim | −0.10 | −0.10° |
 | 20 | Rudder | 0.96 | 0.96° |
