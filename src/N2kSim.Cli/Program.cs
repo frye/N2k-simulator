@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.Globalization;
 using N2kSim.Core.Devices;
 using N2kSim.Core.Logs;
 using N2kSim.Core.Pgns;
@@ -29,6 +30,11 @@ var listPortsOption = new Option<bool>(
     name: "--list-ports",
     description: "List serial ports and likely Actisense devices, then exit.");
 
+var startOption = new Option<string?>(
+    aliases: new[] { "--start", "-t" },
+    description: "Skip ahead to this start time before playing. Accepts local 'HH:mm[:ss]' " +
+                 "(combined with the first record's date) or a full date/time. Local machine time zone.");
+
 var verboseOption = new Option<bool>(
     aliases: new[] { "--verbose", "-v" },
     description: "Print each emitted PGN to stderr.");
@@ -39,6 +45,7 @@ var root = new RootCommand(
     fileArgument,
     portOption,
     speedOption,
+    startOption,
     dryRunOption,
     listPortsOption,
     verboseOption,
@@ -47,14 +54,14 @@ var root = new RootCommand(
 var exitCode = 0;
 
 root.SetHandler(
-    (FileInfo? file, string? port, double speed, bool dryRun, bool listPorts, bool verbose) =>
-        RunAsync(file, port, speed, dryRun, listPorts, verbose),
-    fileArgument, portOption, speedOption, dryRunOption, listPortsOption, verboseOption);
+    (FileInfo? file, string? port, double speed, string? start, bool dryRun, bool listPorts, bool verbose) =>
+        RunAsync(file, port, speed, start, dryRun, listPorts, verbose),
+    fileArgument, portOption, speedOption, startOption, dryRunOption, listPortsOption, verboseOption);
 
 var invokeResult = await root.InvokeAsync(args);
 return invokeResult != 0 ? invokeResult : exitCode;
 
-async Task RunAsync(FileInfo? file, string? port, double speed, bool dryRun, bool listPorts, bool verbose)
+async Task RunAsync(FileInfo? file, string? port, double speed, string? start, bool dryRun, bool listPorts, bool verbose)
 {
     IPortEnumerator enumerator = new WmiPortEnumerator();
 
@@ -105,6 +112,18 @@ async Task RunAsync(FileInfo? file, string? port, double speed, bool dryRun, boo
     Console.CancelKeyPress += onCancel;
 
     var records = LogReader.ReadRecords(File.ReadLines(file.FullName));
+
+    if (!string.IsNullOrWhiteSpace(start))
+    {
+        if (!TryResolveStartUtc(file.FullName, start, out var startUtc))
+        {
+            Console.Error.WriteLine($"error: could not parse --start value '{start}'. Use 'HH:mm', 'HH:mm:ss' or a full date/time.");
+            exitCode = 2;
+            return;
+        }
+        Console.Error.WriteLine($"Starting at {startUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({startUtc:HH:mm:ss} UTC).");
+        records = records.Where(r => r.Utc >= startUtc);
+    }
 
     try
     {
@@ -180,4 +199,30 @@ void ListPorts(IPortEnumerator enumerator)
         var tag = DeviceDiscovery.IsLikelyActisense(p) ? "  <- likely Actisense" : string.Empty;
         Console.WriteLine($"  {p.PortName,-6} {p.Description}{usb}{tag}");
     }
+}
+
+bool TryResolveStartUtc(string logPath, string start, out DateTime startUtc)
+{
+    startUtc = default;
+
+    // Time-of-day (e.g. "17:58") is combined with the log's first record date; a full
+    // date/time is honored directly. Both are interpreted in local time.
+    if (TimeSpan.TryParse(start, CultureInfo.InvariantCulture, out var timeOfDay))
+    {
+        var first = LogReader.ReadRecords(File.ReadLines(logPath)).FirstOrDefault();
+        if (first is null)
+            return false;
+
+        var localDate = first.Utc.ToLocalTime().Date;
+        startUtc = (localDate + timeOfDay).ToUniversalTime();
+        return true;
+    }
+
+    if (DateTime.TryParse(start, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var local))
+    {
+        startUtc = local.ToUniversalTime();
+        return true;
+    }
+
+    return false;
 }
