@@ -54,7 +54,6 @@ dotnet run --project src/N2kSim.Cli -- log.csv --start 18:10 --dry-run -v
 | `--loop` | | off | Restart the log when it reaches the end. |
 | `--system-time` | | off | Emit PGN 126992 System Time from each record's timestamp. |
 | `--priority` | | per-PGN | Override N2K priority (0-7) on every emitted PGN. |
-| `--no-derived` | | on | Derived channels are never emitted; flag documents this. |
 | `--dry-run` | | off | Encode and print frames as hex; do not open a port. |
 | `--list-ports` | | — | List serial ports + likely Actisense devices, then exit. |
 | `--verbose` | `-v` | off | Print each emitted PGN to stderr. |

@@ -40,7 +40,7 @@ public static class PgnMapper
             yield return Pgn128267Depth.Create(V(Channels.Depth), sid);
 
         if ((Fresh(Channels.Heel) || Fresh(Channels.Trim)) && (Has(Channels.Heel) || Has(Channels.Trim)))
-            yield return Pgn127257Attitude.Create(state.Get(Channels.Trim) ?? 0.0, state.Get(Channels.Heel) ?? 0.0, sid);
+            yield return Pgn127257Attitude.Create(state.Get(Channels.Trim), state.Get(Channels.Heel), sid);
 
         if (Fresh(Channels.Rudder) && Has(Channels.Rudder))
             yield return Pgn127245Rudder.Create(V(Channels.Rudder));

@@ -31,14 +31,15 @@ public sealed class PlaybackEngine
 
     public async Task RunAsync(IEnumerable<LogRecord> records, CancellationToken cancellationToken = default)
     {
-        var materialized = records as IReadOnlyList<LogRecord> ?? records.ToList();
+        // Loop needs random restarts, so buffer; otherwise stream the source as-is (e.g. File.ReadLines).
+        var source = _options.Loop ? records as IReadOnlyList<LogRecord> ?? records.ToList() : records;
 
         _transport.Open();
         try
         {
             do
             {
-                await PlayOnce(materialized, cancellationToken).ConfigureAwait(false);
+                await PlayOnce(source, cancellationToken).ConfigureAwait(false);
             }
             while (_options.Loop && !cancellationToken.IsCancellationRequested);
         }
@@ -48,7 +49,7 @@ public sealed class PlaybackEngine
         }
     }
 
-    private async Task PlayOnce(IReadOnlyList<LogRecord> records, CancellationToken cancellationToken)
+    private async Task PlayOnce(IEnumerable<LogRecord> records, CancellationToken cancellationToken)
     {
         var state = new ChannelState();
         DateTime? previousUtc = null;

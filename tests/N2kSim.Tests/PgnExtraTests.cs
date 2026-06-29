@@ -55,6 +55,14 @@ public class PgnExtraTests
     }
 
     [Fact]
+    public void Attitude_Encodes_Missing_Axis_As_NA()
+    {
+        var d = Pgn127257Attitude.PackData(null, -10.0);
+        Assert.Equal(0x7FFF, (short)(d[3] | d[4] << 8));     // pitch N/A
+        Assert.Equal(-1745, (short)(d[5] | d[6] << 8));      // roll = -10 deg
+    }
+
+    [Fact]
     public void Rudder_Encodes_Signed_Position()
     {
         var d = Pgn127245Rudder.PackData(-5.0);

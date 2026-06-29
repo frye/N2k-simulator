@@ -9,9 +9,6 @@ public sealed class PlaybackOptions
     /// <summary>Playback speed multiplier; &gt;1 faster, &lt;1 slower, ≤0 = as fast as possible.</summary>
     public double SpeedFactor { get; init; } = 1.0;
 
-    /// <summary>NMEA 2000 priority for emitted PGNs.</summary>
-    public byte Priority { get; init; } = 2;
-
     /// <summary>When set, records before this UTC instant are pre-rolled into state but not emitted.</summary>
     public DateTime? StartUtc { get; init; }
 

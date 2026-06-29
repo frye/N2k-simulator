@@ -17,7 +17,6 @@ var speedOption = new Option<double>(new[] { "--speed", "-s" }, () => 1.0, "Play
 var startOption = new Option<string?>(new[] { "--start", "-t" }, "Begin at this time: local 'HH:mm[:ss]' (combined with the log's date) or a full date/time. Earlier records pre-roll state without emitting.");
 var asciiOption = new Option<bool>("--ascii", "Use Actisense N2K ASCII transport instead of BST binary (bring-up/debug).");
 var loopOption = new Option<bool>("--loop", "Repeat the log when it reaches the end.");
-var noDerivedOption = new Option<bool>("--no-derived", () => true, "Derived channels (147/148/272/373) are never emitted; flag documents this.");
 var systemTimeOption = new Option<bool>("--system-time", "Emit PGN 126992 System Time from the log timestamp.");
 var priorityOption = new Option<int?>("--priority", "Override N2K priority (0-7) for all emitted PGNs.");
 var dryRunOption = new Option<bool>("--dry-run", "Encode and print frames as hex; do not open a serial port.");
@@ -27,7 +26,7 @@ var verboseOption = new Option<bool>(new[] { "--verbose", "-v" }, "Print each em
 var root = new RootCommand("Replays an Expedition log over an Actisense NGX-1-USB as NMEA 2000.")
 {
     fileArgument, fileOption, portOption, speedOption, startOption, asciiOption, loopOption,
-    noDerivedOption, systemTimeOption, priorityOption, dryRunOption, listPortsOption, verboseOption,
+    systemTimeOption, priorityOption, dryRunOption, listPortsOption, verboseOption,
 };
 
 root.SetHandler(async ctx =>
