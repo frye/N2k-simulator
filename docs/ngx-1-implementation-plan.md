@@ -32,20 +32,23 @@ Key assumptions:
 
 ## 2. Recommended technology choice
 
-Pick the language by ecosystem strength for **serial I/O + binary packing + CSV/log
-parsing**. Any of these are fine; ranked recommendation:
+**Decided: C# / .NET 8 (Windows-only).** Expedition is Windows-only, so the simulator is
+too; .NET has first-class Windows serial I/O, WMI device enumeration for auto-detect, a
+shared `Core` library for a future GUI, and single-exe `dotnet publish`. Alternatives kept
+for reference:
 
 | Option | Serial lib | Why |
 |---|---|---|
-| **Python (recommended for v1)** | `pyserial` | Fastest to prototype; great for log parsing; `struct` for packing; cross-platform. |
-| **Node.js / TypeScript** | `serialport` | Good if a web/UI front-end is likely later. |
-| **C# / .NET** | `System.IO.Ports.SerialPort` | Strong on Windows (the dev box here is Windows). |
-| **Go** | `go.bug.st/serial` | Single static binary, easy deployment. |
-| **C/C++** | termios / Win32 COM | Only if you need to reuse CANboat code directly. |
+| **C# / .NET 8 (chosen)** | `System.IO.Ports.SerialPort` | Windows-first; WMI VID/PID auto-detect; GUI-ready Core; single self-contained .exe; `Span<byte>` packing. |
+| Python | `pyserial` | Fastest to prototype; `struct` packing; weaker single-exe/Windows-GUI story. |
+| Node.js / TypeScript | `serialport` | Good if a web UI is likely. |
+| Go | `go.bug.st/serial` | Single static binary. |
+| C/C++ | termios / Win32 COM | Only to reuse CANboat directly. |
 
-**Recommendation:** start with **Python + pyserial** for a working v1 (lowest friction,
-trivial to validate framing against the worked example), keep the encoder isolated so it
-can be ported later if performance/deployment demands a compiled language.
+**Recommendation:** C#/.NET 8 — see `docs/n2k-simulator-implementation-plan.md` for the
+full Core/CLI/GUI split, auto-detection, and phased delivery; `struct`→`Span<byte>` and
+`pyserial`→`System.IO.Ports.SerialPort`.
+
 
 You can also crib directly from CANboat's `actisense-serial.c` (`writeMessage`) — it is
 Apache-2.0 licensed.
@@ -196,6 +199,6 @@ Typical sailing/marine instrument PGNs:
 ## 9. Immediate next actions
 
 1. Confirm the PGN subset (§4) against a real Expedition log.
-2. Choose the language (recommendation: Python v1).
+2. Language is decided: **C#/.NET 8** (see §2).
 3. Implement & unit-test the BST framer against the worked example (Phase 1) — this can
    start before hardware is in hand.

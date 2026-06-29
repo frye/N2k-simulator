@@ -9,6 +9,10 @@ public static class Units
 
     public static double DegreesToRadians(double degrees) => degrees * Math.PI / 180.0;
 
+    public static double DegPerSecToRadPerSec(double degPerSec) => degPerSec * Math.PI / 180.0;
+
+    public static double CelsiusToKelvin(double celsius) => celsius + 273.15;
+
     /// <summary>
     /// Converts a signed wind angle in degrees (Expedition: + = starboard, − = port) into the
     /// NMEA 2000 range <c>[0, 2π)</c> radians used by PGN 130306.

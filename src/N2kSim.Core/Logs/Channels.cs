@@ -9,6 +9,17 @@ public static class Channels
     public const int Aws = 3;
     public const int Twa = 4;    // true wind angle (boat referenced)
     public const int Tws = 5;    // true wind speed
-    public const int Twd = 6;
+    public const int Twd = 6;    // true wind direction (deg true)
+    public const int Hdg = 13;   // heading (true)
+    public const int SeaTemp = 15;
+    public const int Depth = 17;
+    public const int Heel = 18;  // roll
+    public const int Trim = 19;  // pitch
+    public const int Rudder = 20;
+    public const int Rot = 32;   // rate of turn (deg/s)
+    public const int Lat = 48;
+    public const int Lon = 49;
+    public const int Cog = 50;   // deg true
+    public const int Sog = 51;
     public const int GpsTime = 146;
 }

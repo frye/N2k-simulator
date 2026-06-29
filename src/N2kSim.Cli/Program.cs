@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Invocation;
 using System.Globalization;
 using N2kSim.Core.Devices;
 using N2kSim.Core.Logs;
@@ -6,94 +7,95 @@ using N2kSim.Core.Pgns;
 using N2kSim.Core.Playback;
 using N2kSim.Core.Transport;
 
-var fileArgument = new Argument<FileInfo?>(
-    name: "logfile",
-    description: "Path to the Expedition log file to play back.")
+var fileArgument = new Argument<FileInfo?>("logfile", "Path to the Expedition log file to play back.")
 {
     Arity = ArgumentArity.ZeroOrOne,
 };
+var fileOption = new Option<FileInfo?>(new[] { "--file", "-f" }, "Path to the Expedition log file (alternative to the positional arg).");
+var portOption = new Option<string?>(new[] { "--port", "-p" }, "Serial port (e.g. COM5). If omitted, auto-detect the Actisense NGX-1-USB.");
+var speedOption = new Option<double>(new[] { "--speed", "-s" }, () => 1.0, "Playback speed multiplier (>1 faster, <1 slower, 0 = as fast as possible).");
+var startOption = new Option<string?>(new[] { "--start", "-t" }, "Begin at this time: local 'HH:mm[:ss]' (combined with the log's date) or a full date/time. Earlier records pre-roll state without emitting.");
+var asciiOption = new Option<bool>("--ascii", "Use Actisense N2K ASCII transport instead of BST binary (bring-up/debug).");
+var loopOption = new Option<bool>("--loop", "Repeat the log when it reaches the end.");
+var noDerivedOption = new Option<bool>("--no-derived", () => true, "Derived channels (147/148/272/373) are never emitted; flag documents this.");
+var systemTimeOption = new Option<bool>("--system-time", "Emit PGN 126992 System Time from the log timestamp.");
+var priorityOption = new Option<int?>("--priority", "Override N2K priority (0-7) for all emitted PGNs.");
+var dryRunOption = new Option<bool>("--dry-run", "Encode and print frames as hex; do not open a serial port.");
+var listPortsOption = new Option<bool>("--list-ports", "List serial ports and likely Actisense devices, then exit.");
+var verboseOption = new Option<bool>(new[] { "--verbose", "-v" }, "Print each emitted PGN to stderr.");
 
-var portOption = new Option<string?>(
-    aliases: new[] { "--port", "-p" },
-    description: "Serial port (e.g. COM5). If omitted, auto-detect the Actisense NGX-1-USB.");
-
-var speedOption = new Option<double>(
-    aliases: new[] { "--speed", "-s" },
-    getDefaultValue: () => 1.0,
-    description: "Playback speed multiplier (>1 faster, <1 slower, 0 = as fast as possible).");
-
-var dryRunOption = new Option<bool>(
-    name: "--dry-run",
-    description: "Encode and print frames as hex; do not open a serial port.");
-
-var listPortsOption = new Option<bool>(
-    name: "--list-ports",
-    description: "List serial ports and likely Actisense devices, then exit.");
-
-var startOption = new Option<string?>(
-    aliases: new[] { "--start", "-t" },
-    description: "Skip ahead to this start time before playing. Accepts local 'HH:mm[:ss]' " +
-                 "(combined with the first record's date) or a full date/time. Local machine time zone.");
-
-var verboseOption = new Option<bool>(
-    aliases: new[] { "--verbose", "-v" },
-    description: "Print each emitted PGN to stderr.");
-
-var root = new RootCommand(
-    "Replays an Expedition log over an Actisense NGX-1-USB as NMEA 2000 (MVP: boat speed + true wind).")
+var root = new RootCommand("Replays an Expedition log over an Actisense NGX-1-USB as NMEA 2000.")
 {
-    fileArgument,
-    portOption,
-    speedOption,
-    startOption,
-    dryRunOption,
-    listPortsOption,
-    verboseOption,
+    fileArgument, fileOption, portOption, speedOption, startOption, asciiOption, loopOption,
+    noDerivedOption, systemTimeOption, priorityOption, dryRunOption, listPortsOption, verboseOption,
 };
 
-var exitCode = 0;
+root.SetHandler(async ctx =>
+{
+    var file = ctx.ParseResult.GetValueForArgument(fileArgument) ?? ctx.ParseResult.GetValueForOption(fileOption);
+    var port = ctx.ParseResult.GetValueForOption(portOption);
+    var speed = ctx.ParseResult.GetValueForOption(speedOption);
+    var start = ctx.ParseResult.GetValueForOption(startOption);
+    var ascii = ctx.ParseResult.GetValueForOption(asciiOption);
+    var loop = ctx.ParseResult.GetValueForOption(loopOption);
+    var systemTime = ctx.ParseResult.GetValueForOption(systemTimeOption);
+    var priority = ctx.ParseResult.GetValueForOption(priorityOption);
+    var dryRun = ctx.ParseResult.GetValueForOption(dryRunOption);
+    var listPorts = ctx.ParseResult.GetValueForOption(listPortsOption);
+    var verbose = ctx.ParseResult.GetValueForOption(verboseOption);
+    ctx.ExitCode = await Run(file, port, speed, start, ascii, loop, systemTime, priority, dryRun, listPorts, verbose, ctx.GetCancellationToken());
+});
 
-root.SetHandler(
-    (FileInfo? file, string? port, double speed, string? start, bool dryRun, bool listPorts, bool verbose) =>
-        RunAsync(file, port, speed, start, dryRun, listPorts, verbose),
-    fileArgument, portOption, speedOption, startOption, dryRunOption, listPortsOption, verboseOption);
+return await root.InvokeAsync(args);
 
-var invokeResult = await root.InvokeAsync(args);
-return invokeResult != 0 ? invokeResult : exitCode;
-
-async Task RunAsync(FileInfo? file, string? port, double speed, string? start, bool dryRun, bool listPorts, bool verbose)
+async Task<int> Run(FileInfo? file, string? port, double speed, string? start, bool ascii, bool loop,
+    bool systemTime, int? priority, bool dryRun, bool listPorts, bool verbose, CancellationToken token)
 {
     IPortEnumerator enumerator = new WmiPortEnumerator();
 
     if (listPorts)
     {
         ListPorts(enumerator);
-        return;
+        return 0;
     }
 
     if (file is null)
     {
         Console.Error.WriteLine("error: a <logfile> argument is required (or use --list-ports).");
-        exitCode = 2;
-        return;
+        return 2;
     }
-
     if (!file.Exists)
     {
         Console.Error.WriteLine($"error: log file not found: {file.FullName}");
-        exitCode = 2;
-        return;
+        return 2;
     }
 
-    ISerialTransport? transport = ResolveTransport(enumerator, port, dryRun);
-    if (transport is null)
+    DateTime? startUtc = null;
+    if (!string.IsNullOrWhiteSpace(start))
     {
-        exitCode = 2;
-        return;
+        if (!TryResolveStartUtc(file.FullName, start, out var resolved))
+        {
+            Console.Error.WriteLine($"error: could not parse --start value '{start}'. Use 'HH:mm', 'HH:mm:ss' or a full date/time.");
+            return 2;
+        }
+        startUtc = resolved;
+        Console.Error.WriteLine($"Starting at {resolved.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({resolved:HH:mm:ss} UTC).");
     }
 
-    var options = new PlaybackOptions { SpeedFactor = speed };
-    var engine = new PlaybackEngine(transport, new SystemClock(), options);
+    var transport = ResolveTransport(enumerator, port, dryRun);
+    if (transport is null)
+        return 2;
+
+    var options = new PlaybackOptions
+    {
+        SpeedFactor = speed,
+        Loop = loop,
+        IncludeSystemTime = systemTime,
+        StartUtc = startUtc,
+        PriorityOverride = priority is { } pr ? (byte)Math.Clamp(pr, 0, 7) : null,
+    };
+    IFrameEncoder encoder = ascii ? new AsciiFrameEncoder() : new BstFrameEncoder();
+    var engine = new PlaybackEngine(transport, new SystemClock(), options, encoder);
 
     var count = 0;
     engine.MessageSent += message =>
@@ -103,48 +105,23 @@ async Task RunAsync(FileInfo? file, string? port, double speed, string? start, b
             Console.Error.WriteLine($"  PGN {message.Pgn,-6} {DryRunTransport.ToHex(message.Data)}");
     };
 
-    using var cts = new CancellationTokenSource();
-    ConsoleCancelEventHandler onCancel = (_, e) =>
-    {
-        e.Cancel = true;
-        cts.Cancel();
-    };
-    Console.CancelKeyPress += onCancel;
-
     var records = LogReader.ReadRecords(File.ReadLines(file.FullName));
-
-    if (!string.IsNullOrWhiteSpace(start))
-    {
-        if (!TryResolveStartUtc(file.FullName, start, out var startUtc))
-        {
-            Console.Error.WriteLine($"error: could not parse --start value '{start}'. Use 'HH:mm', 'HH:mm:ss' or a full date/time.");
-            exitCode = 2;
-            return;
-        }
-        Console.Error.WriteLine($"Starting at {startUtc.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({startUtc:HH:mm:ss} UTC).");
-        records = records.Where(r => r.Utc >= startUtc);
-    }
-
     try
     {
         using (transport)
-        {
-            await engine.RunAsync(records, cts.Token);
-        }
+            await engine.RunAsync(records, token);
         Console.Error.WriteLine($"Playback complete ({count} messages sent).");
+        return 0;
     }
     catch (OperationCanceledException)
     {
         Console.Error.WriteLine($"Playback cancelled ({count} messages sent).");
+        return 0;
     }
     catch (Exception ex)
     {
         Console.Error.WriteLine($"error: {ex.Message}");
-        exitCode = 1;
-    }
-    finally
-    {
-        Console.CancelKeyPress -= onCancel;
+        return 1;
     }
 }
 
@@ -164,8 +141,7 @@ ISerialTransport? ResolveTransport(IPortEnumerator enumerator, string? port, boo
         {
             case DiscoveryStatus.Found:
                 resolvedPort = result.Selected!.PortName;
-                Console.Error.WriteLine(
-                    $"Auto-detected Actisense on {resolvedPort} ({result.Selected!.Description}).");
+                Console.Error.WriteLine($"Auto-detected Actisense on {resolvedPort} ({result.Selected!.Description}).");
                 break;
             case DiscoveryStatus.Ambiguous:
                 Console.Error.WriteLine("error: multiple Actisense-like devices found; choose one with --port:");
