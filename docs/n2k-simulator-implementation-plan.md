@@ -83,12 +83,13 @@ n2ksim <logfile> [options]
 | `<logfile>` (arg) / `--file` | `-f` | — (required) | Path to the Expedition log file. |
 | `--port` | `-p` | auto-detect | Serial port, e.g. `COM5`. If omitted, auto-detect the Actisense. |
 | `--speed` | `-s` | `1.0` | Playback speed multiplier. `>1` faster, `<1` slower; `0`/`max` = as fast as possible. |
-| `--start` | `-t` | start of log | Where in the log to begin. Accepts an **offset** (`SS`, `MM:SS`, `HH:MM:SS`) from log start **or** an absolute **UTC** instant (`yyyy-MM-ddTHH:mm:ssZ`). |
+| `--start` | `-t` | start of log | Where to begin: local `HH:mm[:ss]` (combined with the log's date) or a full date/time. Earlier records pre-roll state without emitting. |
 | `--ascii` | | off | Use Actisense **N2K ASCII** transport instead of BST binary (debug/bring-up). |
 | `--dry-run` | | off | Encode + print frames as hex; do **not** open a port. |
 | `--list-ports` | | — | List COM ports with descriptions + which look like an Actisense, then exit. |
 | `--loop` | | off | Repeat the log when it reaches the end. |
-| `--no-derived` | | on (skipped) | Derived channels (147/148/272/373) are never emitted; flag documents/forces it. |
+| `--system-time` | | off | Emit PGN 126992 System Time from each record's timestamp. |
+| `--no-derived` | | on (skipped) | Derived channels are never emitted; flag documents/forces it. |
 | `--priority` | | per-PGN | Override N2K priority (advanced). |
 | `--verbose` / `-v` | | off | Per-message logging. |
 
