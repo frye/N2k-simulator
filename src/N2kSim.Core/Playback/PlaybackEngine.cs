@@ -7,18 +7,18 @@ namespace N2kSim.Core.Playback;
 /// <summary>
 /// Drives playback: streams log records, maintains sparse channel state, paces from the
 /// channel-0 (<c>Utc</c>) deltas, and emits the mapped NMEA 2000 PGNs as BST frames through an
-/// <see cref="ISerialTransport"/>. Records before <see cref="PlaybackOptions.StartUtc"/> are
+/// <see cref="ITransport"/>. Records before <see cref="PlaybackOptions.StartUtc"/> are
 /// pre-rolled into state without sleeping or emitting. Contains no console/UI coupling so a GUI
 /// can reuse it.
 /// </summary>
 public sealed class PlaybackEngine
 {
-    private readonly ISerialTransport _transport;
+    private readonly ITransport _transport;
     private readonly IClock _clock;
     private readonly PlaybackOptions _options;
     private readonly IFrameEncoder _encoder;
 
-    public PlaybackEngine(ISerialTransport transport, IClock clock, PlaybackOptions? options = null, IFrameEncoder? encoder = null)
+    public PlaybackEngine(ITransport transport, IClock clock, PlaybackOptions? options = null, IFrameEncoder? encoder = null)
     {
         _transport = transport;
         _clock = clock;

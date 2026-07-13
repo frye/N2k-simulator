@@ -9,7 +9,8 @@ instruments behave as if the boat were sailing the logged session again.
 Built with **.NET 8 (Windows-only)** — Expedition is Windows-only, so the simulator is too.
 A `N2kSim.Core` class library holds all engine logic (parsing, PGN packing, framing,
 transport, playback) with **no console/UI coupling**, so a GUI can be added later that
-reuses the same core; `N2kSim.Cli` is a thin command-line front end over it.
+reuses the same core; `N2kSim.Cli` is a thin command-line front end over it, and
+`N2kSim.Demo` provides a local simulated gateway and browser instrument wall.
 
 ## Features
 
@@ -22,6 +23,8 @@ reuses the same core; `N2kSim.Cli` is a thin command-line front end over it.
 - **11 NMEA 2000 PGNs** packed with CANboat-correct scaling, units and byte order (see below).
 - **BST binary** transport (default) or human-readable **N2K ASCII** for bring-up, plus a
   **dry-run** mode that prints frames as hex without opening a port.
+- **Hardware-free local demo** with a loopback BST gateway and configurable GNX-inspired
+  browser displays.
 - **Loop** playback, optional **System Time** emission, and a global N2K **priority** override.
 - Sparse channels are retained as last-known values; a PGN is emitted only when one of its
   source channels is fresh in the current record and all required inputs are known.
@@ -42,6 +45,35 @@ Preview frames as hex from 18:10 without hardware:
 dotnet run --project src/N2kSim.Cli -- log.csv --start 18:10 --dry-run -v
 ```
 
+## Local display demo
+
+The demo stack uses the same BST frames as the real gateway, but carries them over loopback TCP.
+Start the display host in one terminal:
+
+```
+dotnet run --project src/N2kSim.Demo
+```
+
+Open `http://127.0.0.1:5180`, then start sample playback in another terminal:
+
+```
+dotnet run --project src/N2kSim.Cli -- samples/sample-log.csv --gateway 127.0.0.1:2597 --loop --system-time
+```
+
+Use **Edit Displays** to add, remove, reorder and configure any number of instruments. Each
+display supports a single-, dual- or triple-value layout and any data field decoded by the
+simulator. The wall layout and day/night theme are saved in browser local storage.
+
+The host listens on loopback only by default. Override the ports when needed:
+
+```
+dotnet run --project src/N2kSim.Demo -- --urls http://127.0.0.1:8080 --gateway-port 3597
+dotnet run --project src/N2kSim.Cli -- samples/sample-log.csv --gateway 127.0.0.1:3597
+```
+
+This is a simulated Actisense transport boundary, not a kernel-level virtual USB device: it does
+not appear in Device Manager and cannot be selected as a COM port by unrelated applications.
+
 ## CLI options
 
 | Option | Alias | Default | Meaning |
@@ -55,10 +87,11 @@ dotnet run --project src/N2kSim.Cli -- log.csv --start 18:10 --dry-run -v
 | `--system-time` | | off | Emit PGN 126992 System Time from each record's timestamp. |
 | `--priority` | | per-PGN | Override N2K priority (0-7) on every emitted PGN. |
 | `--dry-run` | | off | Encode and print frames as hex; do not open a port. |
+| `--gateway` | | off | Send BST frames to a simulated gateway at `host:port`; mutually exclusive with `--port`, `--dry-run` and `--ascii`. |
 | `--list-ports` | | — | List serial ports + likely Actisense devices, then exit. |
 | `--verbose` | `-v` | off | Print each emitted PGN to stderr. |
 
-Behavior: a missing `--port` triggers auto-detection (one candidate is used; multiple ⇒ error
+Behavior: a missing `--port` and `--gateway` triggers auto-detection (one candidate is used; multiple ⇒ error
 listing them; none ⇒ guidance to install the VCP driver / set BST mode); a missing `--start`
 begins at the first record; the file is validated before the port is opened; `Ctrl+C` cancels,
 flushes and closes the port cleanly.
@@ -97,4 +130,3 @@ definitions. Derived Expedition channels with no native PGN are never transmitte
 - [Expedition Log File Format](docs/expedition-log-format.md) — on-disk log format, channel registry, and channel → NMEA 2000 PGN mapping.
 - [N2k-simulator Implementation Plan](docs/n2k-simulator-implementation-plan.md) — comprehensive plan for the Windows C#/.NET 8 CLI that replays logs over the NGX-1-USB (CLI design, auto-detection, playback engine, phases).
 - [NGX-1-USB Implementation Plan](docs/ngx-1-implementation-plan.md) — earlier language-agnostic phased plan for the USB transmit interface.
-

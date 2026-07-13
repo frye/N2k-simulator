@@ -29,4 +29,27 @@ public class N2kMessageTests
         Assert.Equal(0xFD, payload[2]);
         Assert.Equal(0x01, payload[3]);
     }
+
+    [Fact]
+    public void SendPayload_RoundTrips()
+    {
+        var original = new N2kMessage(2, 130306, N2kMessage.Broadcast, new byte[] { 1, 2, 3, 4 });
+
+        var parsed = N2kMessage.FromActisenseSendPayload(original.ToActisenseSendPayload());
+
+        Assert.Equal(original.Priority, parsed.Priority);
+        Assert.Equal(original.Pgn, parsed.Pgn);
+        Assert.Equal(original.Destination, parsed.Destination);
+        Assert.Equal(original.Data, parsed.Data);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 1, 2, 3 })]
+    [InlineData(new byte[] { 8, 3, 245, 1, 255, 0 })]
+    [InlineData(new byte[] { 2, 3, 245, 1, 255, 2, 1 })]
+    public void Invalid_SendPayload_Is_Rejected(byte[] payload)
+    {
+        Assert.False(N2kMessage.TryFromActisenseSendPayload(payload, out _));
+        Assert.Throws<FormatException>(() => N2kMessage.FromActisenseSendPayload(payload));
+    }
 }

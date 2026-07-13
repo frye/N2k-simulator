@@ -5,7 +5,7 @@ using N2kSim.Core.Transport;
 namespace N2kSim.Tests;
 
 /// <summary>In-memory transport that records every framed write.</summary>
-public sealed class FakeTransport : ISerialTransport
+public sealed class FakeTransport : ITransport
 {
     public List<byte[]> Frames { get; } = new();
     public bool IsOpen { get; private set; }
