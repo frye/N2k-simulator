@@ -20,13 +20,14 @@ var loopOption = new Option<bool>("--loop", "Repeat the log when it reaches the 
 var systemTimeOption = new Option<bool>("--system-time", "Emit PGN 126992 System Time from the log timestamp.");
 var priorityOption = new Option<int?>("--priority", "Override N2K priority (0-7) for all emitted PGNs.");
 var dryRunOption = new Option<bool>("--dry-run", "Encode and print frames as hex; do not open a serial port.");
+var gatewayOption = new Option<string?>("--gateway", "Send BST frames to a simulated gateway at host:port instead of a serial device.");
 var listPortsOption = new Option<bool>("--list-ports", "List serial ports and likely Actisense devices, then exit.");
 var verboseOption = new Option<bool>(new[] { "--verbose", "-v" }, "Print each emitted PGN to stderr.");
 
 var root = new RootCommand("Replays an Expedition log over an Actisense NGX-1-USB as NMEA 2000.")
 {
     fileArgument, fileOption, portOption, speedOption, startOption, asciiOption, loopOption,
-    systemTimeOption, priorityOption, dryRunOption, listPortsOption, verboseOption,
+    systemTimeOption, priorityOption, dryRunOption, gatewayOption, listPortsOption, verboseOption,
 };
 
 root.SetHandler(async ctx =>
@@ -40,15 +41,16 @@ root.SetHandler(async ctx =>
     var systemTime = ctx.ParseResult.GetValueForOption(systemTimeOption);
     var priority = ctx.ParseResult.GetValueForOption(priorityOption);
     var dryRun = ctx.ParseResult.GetValueForOption(dryRunOption);
+    var gateway = ctx.ParseResult.GetValueForOption(gatewayOption);
     var listPorts = ctx.ParseResult.GetValueForOption(listPortsOption);
     var verbose = ctx.ParseResult.GetValueForOption(verboseOption);
-    ctx.ExitCode = await Run(file, port, speed, start, ascii, loop, systemTime, priority, dryRun, listPorts, verbose, ctx.GetCancellationToken());
+    ctx.ExitCode = await Run(file, port, speed, start, ascii, loop, systemTime, priority, dryRun, gateway, listPorts, verbose, ctx.GetCancellationToken());
 });
 
 return await root.InvokeAsync(args);
 
 async Task<int> Run(FileInfo? file, string? port, double speed, string? start, bool ascii, bool loop,
-    bool systemTime, int? priority, bool dryRun, bool listPorts, bool verbose, CancellationToken token)
+    bool systemTime, int? priority, bool dryRun, string? gateway, bool listPorts, bool verbose, CancellationToken token)
 {
     IPortEnumerator enumerator = new WmiPortEnumerator();
 
@@ -68,6 +70,21 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
         Console.Error.WriteLine($"error: log file not found: {file.FullName}");
         return 2;
     }
+    if (gateway is not null && port is not null)
+    {
+        Console.Error.WriteLine("error: --gateway and --port cannot be used together.");
+        return 2;
+    }
+    if (gateway is not null && dryRun)
+    {
+        Console.Error.WriteLine("error: --gateway and --dry-run cannot be used together.");
+        return 2;
+    }
+    if (gateway is not null && ascii)
+    {
+        Console.Error.WriteLine("error: the simulated gateway accepts BST binary frames; remove --ascii.");
+        return 2;
+    }
 
     DateTime? startUtc = null;
     if (!string.IsNullOrWhiteSpace(start))
@@ -81,7 +98,7 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
         Console.Error.WriteLine($"Starting at {resolved.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({resolved:HH:mm:ss} UTC).");
     }
 
-    var transport = ResolveTransport(enumerator, port, dryRun);
+    var transport = ResolveTransport(enumerator, port, gateway, dryRun);
     if (transport is null)
         return 2;
 
@@ -124,12 +141,23 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
     }
 }
 
-ISerialTransport? ResolveTransport(IPortEnumerator enumerator, string? port, bool dryRun)
+ITransport? ResolveTransport(IPortEnumerator enumerator, string? port, string? gateway, bool dryRun)
 {
     if (dryRun)
     {
         Console.Error.WriteLine("[dry-run] not opening a serial port; printing frames as hex.");
         return new DryRunTransport(Console.Out);
+    }
+    if (gateway is not null)
+    {
+        if (!TryParseGateway(gateway, out var host, out var gatewayPort))
+        {
+            Console.Error.WriteLine($"error: invalid --gateway value '{gateway}'. Use host:port, for example 127.0.0.1:2597.");
+            return null;
+        }
+
+        Console.Error.WriteLine($"Connecting to simulated gateway at {host}:{gatewayPort}.");
+        return new TcpTransport(host, gatewayPort);
     }
 
     var resolvedPort = port;
@@ -156,6 +184,26 @@ ISerialTransport? ResolveTransport(IPortEnumerator enumerator, string? port, boo
     }
 
     return new WindowsSerialTransport(resolvedPort);
+}
+
+bool TryParseGateway(string value, out string host, out int port)
+{
+    host = string.Empty;
+    port = 0;
+    var candidate = value.Contains("://", StringComparison.Ordinal) ? value : $"tcp://{value}";
+    if (!Uri.TryCreate(candidate, UriKind.Absolute, out var uri) ||
+        uri.Scheme != "tcp" ||
+        string.IsNullOrWhiteSpace(uri.Host) ||
+        uri.Port is < 1 or > 65535 ||
+        uri.UserInfo.Length > 0 ||
+        uri.Query.Length > 0 ||
+        uri.Fragment.Length > 0 ||
+        (uri.AbsolutePath != "/" && uri.AbsolutePath.Length > 0))
+        return false;
+
+    host = uri.Host;
+    port = uri.Port;
+    return true;
 }
 
 void ListPorts(IPortEnumerator enumerator)

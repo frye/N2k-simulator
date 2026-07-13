@@ -3,7 +3,7 @@ using System.IO.Ports;
 namespace N2kSim.Core.Transport;
 
 /// <summary>Writes framed bytes to a real Actisense NGX-1-USB virtual COM port (115200 8N1).</summary>
-public sealed class WindowsSerialTransport : ISerialTransport
+public sealed class WindowsSerialTransport : ITransport
 {
     private readonly string _portName;
     private readonly int _baudRate;

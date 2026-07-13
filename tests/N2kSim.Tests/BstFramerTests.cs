@@ -74,4 +74,53 @@ public class BstFramerTests
         Assert.Equal(WorkedPayload, frames[0].Payload);
         Assert.Equal(new byte[] { 0x10, 0x10 }, frames[1].Payload);
     }
+
+    [Fact]
+    public void Parser_Buffers_Fragmented_Frame()
+    {
+        var parser = new BstParser();
+
+        Assert.Empty(parser.Feed(WorkedFrame[..7]));
+        var frames = parser.Feed(WorkedFrame[7..]);
+
+        Assert.Single(frames);
+        Assert.Equal(WorkedPayload, frames[0].Payload);
+    }
+
+    [Fact]
+    public void Parser_Rejects_Bad_Checksum()
+    {
+        var corrupted = WorkedFrame.ToArray();
+        corrupted[^3] ^= 0x01;
+
+        Assert.Empty(BstFramer.ParseAll(corrupted));
+    }
+
+    [Fact]
+    public void Parser_Discards_Oversized_Incomplete_Frame_And_Recovers()
+    {
+        var parser = new BstParser();
+        var malformed = new byte[2048];
+        malformed[0] = BstFramer.Dle;
+        malformed[1] = BstFramer.Stx;
+        Array.Fill(malformed, (byte)0x01, 2, malformed.Length - 2);
+
+        Assert.Empty(parser.Feed(malformed));
+        var frames = parser.Feed(WorkedFrame);
+
+        Assert.Single(frames);
+        Assert.Equal(WorkedPayload, frames[0].Payload);
+    }
+
+    [Fact]
+    public void Parser_Discards_Unframed_Noise_And_Recovers()
+    {
+        var parser = new BstParser();
+
+        Assert.Empty(parser.Feed(new byte[4096]));
+        var frames = parser.Feed(WorkedFrame);
+
+        Assert.Single(frames);
+        Assert.Equal(WorkedPayload, frames[0].Payload);
+    }
 }

@@ -4,7 +4,7 @@ namespace N2kSim.Core.Transport;
 /// A transport that opens no port: it captures every framed write and prints it as hex.
 /// Used for <c>--dry-run</c> and tests.
 /// </summary>
-public sealed class DryRunTransport : ISerialTransport
+public sealed class DryRunTransport : ITransport
 {
     private readonly TextWriter _output;
     private readonly List<byte[]> _written = new();

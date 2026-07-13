@@ -20,4 +20,27 @@ public sealed record N2kMessage(byte Priority, int Pgn, byte Destination, byte[]
         Array.Copy(Data, 0, payload, 6, Data.Length);
         return payload;
     }
+
+    public static N2kMessage FromActisenseSendPayload(ReadOnlySpan<byte> payload)
+    {
+        if (!TryFromActisenseSendPayload(payload, out var message))
+            throw new FormatException("Invalid Actisense N2K_MSG_SEND payload.");
+        return message;
+    }
+
+    public static bool TryFromActisenseSendPayload(ReadOnlySpan<byte> payload, out N2kMessage message)
+    {
+        message = null!;
+        if (payload.Length < 6)
+            return false;
+
+        var priority = payload[0];
+        var pgn = payload[1] | (payload[2] << 8) | (payload[3] << 16);
+        var dataLength = payload[5];
+        if (priority > 7 || pgn > 0x3FFFF || dataLength != payload.Length - 6)
+            return false;
+
+        message = new N2kMessage(priority, pgn, payload[4], payload[6..].ToArray());
+        return true;
+    }
 }

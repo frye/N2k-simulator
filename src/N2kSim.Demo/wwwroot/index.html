@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#071014">
+  <title>N2K Display Lab</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body class="theme-night">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">N2K</span>
+      <span>
+        <strong>DISPLAY LAB</strong>
+        <small>LOCAL INSTRUMENT STACK</small>
+      </span>
+    </div>
+    <div class="status-strip" aria-live="polite">
+      <span id="browserStatus" class="status-chip status-warn"><i></i>DISPLAY LINK</span>
+      <span id="producerStatus" class="status-chip status-warn"><i></i>GATEWAY IDLE</span>
+      <span id="frameCount" class="frame-count">0 FRAMES</span>
+    </div>
+    <nav class="actions" aria-label="Display controls">
+      <button id="themeButton" class="button button-quiet" type="button">DAY MODE</button>
+      <button id="editButton" class="button" type="button">EDIT DISPLAYS</button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="wall-heading">
+      <div>
+        <p class="eyebrow">SIMULATED NMEA 2000 NETWORK</p>
+        <h1>Instrument wall</h1>
+      </div>
+      <div id="editActions" class="edit-actions" hidden>
+        <button id="addDisplayButton" class="button button-accent" type="button">+ ADD DISPLAY</button>
+        <button id="resetButton" class="button button-quiet" type="button">RESET WALL</button>
+      </div>
+    </section>
+
+    <section id="displayGrid" class="display-grid" aria-label="Simulated marine displays"></section>
+
+    <section id="emptyState" class="empty-state" hidden>
+      <strong>No displays configured</strong>
+      <span>Enter edit mode and add an instrument display.</span>
+    </section>
+  </main>
+
+  <dialog id="configDialog" class="config-dialog">
+    <form id="configForm" method="dialog">
+      <div class="dialog-heading">
+        <div>
+          <p class="eyebrow">DISPLAY CONFIGURATION</p>
+          <h2>Configure instrument</h2>
+        </div>
+        <button class="icon-button" value="cancel" aria-label="Close configuration" type="submit">×</button>
+      </div>
+
+      <label class="form-field">
+        <span>Layout</span>
+        <select id="layoutSelect">
+          <option value="single">Single value</option>
+          <option value="dual">Dual value</option>
+          <option value="triple">Triple value</option>
+        </select>
+      </label>
+
+      <div id="fieldSelectors" class="field-selectors"></div>
+
+      <div class="dialog-actions">
+        <button class="button button-quiet" value="cancel" type="submit">CANCEL</button>
+        <button id="saveConfigButton" class="button button-accent" value="default" type="submit">SAVE DISPLAY</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer>
+    <span>BST GATEWAY / LIVE LOCAL DATA</span>
+    <span id="lastUpdate">WAITING FOR PLAYBACK</span>
+  </footer>
+</body>
+</html>

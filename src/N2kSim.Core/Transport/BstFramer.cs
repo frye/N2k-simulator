@@ -115,8 +115,11 @@ public static class BstFramer
             if (bytes.Count >= 3)
             {
                 var command = bytes[0];
+                var declaredLength = bytes[1];
+                var checksum = bytes[^1];
                 var payload = bytes.GetRange(2, bytes.Count - 3).ToArray();
-                result.Add(new BstFrame(command, payload));
+                if (declaredLength == payload.Length && checksum == ChecksumOf(command, payload))
+                    result.Add(new BstFrame(command, payload));
             }
         }
 
@@ -127,6 +130,7 @@ public static class BstFramer
 /// <summary>Streaming BST frame parser that buffers across <see cref="Feed"/> calls.</summary>
 public sealed class BstParser
 {
+    private const int MaximumEscapedFrameLength = 520;
     private readonly List<byte> _buffer = new();
 
     public IReadOnlyList<BstFrame> Feed(byte[] data)
@@ -135,6 +139,45 @@ public sealed class BstParser
         var frames = BstFramer.ParseAll(_buffer.ToArray(), out var consumed);
         if (consumed > 0)
             _buffer.RemoveRange(0, consumed);
+        TrimIncompleteBuffer();
         return frames;
+    }
+
+    private void TrimIncompleteBuffer()
+    {
+        var start = FindPotentialFrameStart(0);
+        if (start < 0)
+        {
+            _buffer.Clear();
+            return;
+        }
+        if (start > 0)
+            _buffer.RemoveRange(0, start);
+
+        while (_buffer.Count > MaximumEscapedFrameLength)
+        {
+            var next = FindPotentialFrameStart(2);
+            if (next >= 0)
+            {
+                _buffer.RemoveRange(0, next);
+                continue;
+            }
+
+            var retainDle = _buffer[^1] == BstFramer.Dle;
+            _buffer.Clear();
+            if (retainDle)
+                _buffer.Add(BstFramer.Dle);
+        }
+    }
+
+    private int FindPotentialFrameStart(int offset)
+    {
+        for (var i = offset; i < _buffer.Count; i++)
+        {
+            if (_buffer[i] == BstFramer.Dle &&
+                (i == _buffer.Count - 1 || _buffer[i + 1] == BstFramer.Stx))
+                return i;
+        }
+        return -1;
     }
 }

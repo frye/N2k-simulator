@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\N2kSim.Core\N2kSim.Core.csproj" />
+    <ProjectReference Include="..\..\src\N2kSim.Demo\N2kSim.Demo.csproj" />
   </ItemGroup>
 
 </Project>
