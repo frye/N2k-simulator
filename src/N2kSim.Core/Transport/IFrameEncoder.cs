@@ -2,10 +2,11 @@ using N2kSim.Core.Pgns;
 
 namespace N2kSim.Core.Transport;
 
-/// <summary>Encodes a fully-formed NMEA 2000 message into on-the-wire bytes for the gateway.</summary>
+/// <summary>Encodes a fully-formed NMEA 2000 message for a gateway or network receiver.</summary>
 public interface IFrameEncoder
 {
     byte[] Encode(N2kMessage message);
+    byte[] Encode(N2kMessage message, DateTime utc) => Encode(message);
 }
 
 /// <summary>Default encoder: wraps the N2K_MSG_SEND (0x94) payload in a BST binary frame.</summary>

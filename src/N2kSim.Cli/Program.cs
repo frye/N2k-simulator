@@ -1,6 +1,9 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using System.Globalization;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using N2kSim.Cli;
 using N2kSim.Core.Devices;
 using N2kSim.Core.Logs;
 using N2kSim.Core.Pgns;
@@ -21,6 +24,19 @@ var systemTimeOption = new Option<bool>("--system-time", "Emit PGN 126992 System
 var priorityOption = new Option<int?>("--priority", "Override N2K priority (0-7) for all emitted PGNs.");
 var dryRunOption = new Option<bool>("--dry-run", "Encode and print frames as hex; do not open a serial port.");
 var gatewayOption = new Option<string?>("--gateway", "Send BST frames to a simulated gateway at host:port instead of a serial device.");
+var networkOption = new Option<string?>("--network",
+    parseArgument: result => result.Tokens.Count == 0 ? "udp" : result.Tokens[0].Value,
+    description: "Also transmit native N2K to UDP (default) or a TCP listener: --network [udp|tcp].")
+{
+    Arity = ArgumentArity.ZeroOrOne,
+};
+var networkOnlyOption = new Option<bool>("--network-only", "Transmit only to the network, without serial hardware (default UDP).");
+var networkFormatOption = new Option<string?>("--network-format", "n2k (default, Actisense ASCII RAW), or nmea0183 to add NMEA 0183 alongside N2K on a separate port.");
+var networkAddressOption = new Option<string?>("--network-address", "IPv4 UDP destination (default 255.255.255.255) or TCP bind address (default 0.0.0.0).");
+var networkPortOption = new Option<int?>("--network-port", "N2K UDP destination or TCP listening port (default 10110).");
+var nmea0183PortOption = new Option<int?>("--nmea0183-port", "Additional NMEA 0183 UDP destination or TCP listening port (default 10111). Requires --network-format nmea0183.");
+var networkInterfaceOption = new Option<string?>("--network-interface", "Local IPv4 interface for the UDP sender (default OS routing).");
+var waitOption = new Option<bool>("--wait", "With --network tcp, wait for the first client before playback. Disconnects do not pause playback.");
 var listPortsOption = new Option<bool>("--list-ports", "List serial ports and likely Actisense devices, then exit.");
 var verboseOption = new Option<bool>(new[] { "--verbose", "-v" }, "Print each emitted PGN to stderr.");
 
@@ -28,6 +44,7 @@ var root = new RootCommand("Replays an Expedition log over an Actisense NGX-1-US
 {
     fileArgument, fileOption, portOption, speedOption, startOption, asciiOption, loopOption,
     systemTimeOption, priorityOption, dryRunOption, gatewayOption, listPortsOption, verboseOption,
+    networkOption, networkOnlyOption, networkFormatOption, networkAddressOption, networkPortOption, nmea0183PortOption, networkInterfaceOption, waitOption,
 };
 
 root.SetHandler(async ctx =>
@@ -44,13 +61,30 @@ root.SetHandler(async ctx =>
     var gateway = ctx.ParseResult.GetValueForOption(gatewayOption);
     var listPorts = ctx.ParseResult.GetValueForOption(listPortsOption);
     var verbose = ctx.ParseResult.GetValueForOption(verboseOption);
-    ctx.ExitCode = await Run(file, port, speed, start, ascii, loop, systemTime, priority, dryRun, gateway, listPorts, verbose, ctx.GetCancellationToken());
+    var network = ctx.ParseResult.FindResultFor(networkOption) is not null
+        ? ctx.ParseResult.GetValueForOption(networkOption) : null;
+    var networkOnly = ctx.ParseResult.GetValueForOption(networkOnlyOption);
+    if (!NetworkOptions.TryCreate(network, networkOnly,
+        ctx.ParseResult.GetValueForOption(networkAddressOption),
+        ctx.ParseResult.GetValueForOption(networkPortOption),
+        ctx.ParseResult.GetValueForOption(networkInterfaceOption),
+        ctx.ParseResult.GetValueForOption(waitOption), out var networkSettings, out var networkError,
+        ctx.ParseResult.GetValueForOption(networkFormatOption),
+        ctx.ParseResult.GetValueForOption(nmea0183PortOption)))
+    {
+        Console.Error.WriteLine($"error: {networkError}");
+        ctx.ExitCode = 2;
+        return;
+    }
+    ctx.ExitCode = await Run(file, port, speed, start, ascii, loop, systemTime, priority, dryRun, gateway,
+        listPorts, verbose, networkOnly, networkSettings, ctx.GetCancellationToken());
 });
 
 return await root.InvokeAsync(args);
 
 async Task<int> Run(FileInfo? file, string? port, double speed, string? start, bool ascii, bool loop,
-    bool systemTime, int? priority, bool dryRun, string? gateway, bool listPorts, bool verbose, CancellationToken token)
+    bool systemTime, int? priority, bool dryRun, string? gateway, bool listPorts, bool verbose,
+    bool networkOnly, NetworkOptions? networkSettings, CancellationToken token)
 {
     IPortEnumerator enumerator = new WmiPortEnumerator();
 
@@ -68,6 +102,16 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
     if (!file.Exists)
     {
         Console.Error.WriteLine($"error: log file not found: {file.FullName}");
+        return 2;
+    }
+    if (networkOnly && (port is not null || gateway is not null || ascii))
+    {
+        Console.Error.WriteLine("error: --network-only cannot be used with --port, --gateway or --ascii.");
+        return 2;
+    }
+    if (networkSettings is not null && dryRun)
+    {
+        Console.Error.WriteLine("error: network output cannot be used with --dry-run (which does not perform network I/O).");
         return 2;
     }
     if (gateway is not null && port is not null)
@@ -98,7 +142,13 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
         Console.Error.WriteLine($"Starting at {resolved.ToLocalTime():yyyy-MM-dd HH:mm:ss} local ({resolved:HH:mm:ss} UTC).");
     }
 
-    var transport = ResolveTransport(enumerator, port, gateway, dryRun);
+    var firstClientSignal = networkSettings is { Protocol: "tcp", Wait: true, Nmea0183Port: not null }
+        ? new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously) : null;
+    using var networkTransport = networkSettings?.CreateTransport(
+        message => Console.Error.WriteLine($"N2K: {message}"), firstClientSignal);
+    using var nmea0183Transport = networkSettings?.CreateNmea0183Transport(
+        message => Console.Error.WriteLine($"NMEA 0183: {message}"), firstClientSignal);
+    var transport = networkOnly ? networkTransport : ResolveTransport(enumerator, port, gateway, dryRun);
     if (transport is null)
         return 2;
 
@@ -110,8 +160,15 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
         StartUtc = startUtc,
         PriorityOverride = priority is { } pr ? (byte)Math.Clamp(pr, 0, 7) : null,
     };
-    IFrameEncoder encoder = ascii ? new AsciiFrameEncoder() : new BstFrameEncoder();
-    var engine = new PlaybackEngine(transport, new SystemClock(), options, encoder);
+    IFrameEncoder encoder = networkOnly && networkSettings is not null ? networkSettings.CreateEncoder()
+        : ascii ? new AsciiFrameEncoder() : new BstFrameEncoder();
+    var additionalOutputs = new List<PlaybackOutput>();
+    if (!networkOnly && networkTransport is not null && networkSettings is not null)
+        additionalOutputs.Add(new PlaybackOutput(networkTransport, networkSettings.CreateEncoder()));
+    if (nmea0183Transport is not null)
+        additionalOutputs.Add(new PlaybackOutput(nmea0183Transport, new Nmea0183FrameEncoder()));
+    var controller = !Console.IsInputRedirected && !Console.IsErrorRedirected ? new PlaybackController() : null;
+    var engine = new PlaybackEngine(transport, new SystemClock(), options, encoder, additionalOutputs, controller);
 
     var count = 0;
     engine.MessageSent += message =>
@@ -124,20 +181,60 @@ async Task<int> Run(FileInfo? file, string? port, double speed, string? start, b
     var records = LogReader.ReadRecords(File.ReadLines(file.FullName));
     try
     {
+        if (networkSettings is not null)
+        {
+            ReportNetworkEndpoint(networkSettings, "N2K (Actisense ASCII RAW)", networkSettings.Port);
+            if (networkSettings.Nmea0183Port is { } nmea0183Port)
+                ReportNetworkEndpoint(networkSettings, "NMEA 0183", nmea0183Port);
+            if (networkSettings.Protocol == "tcp")
+            {
+                var addresses = NetworkInterface.GetAllNetworkInterfaces()
+                    .Where(adapter => adapter.OperationalStatus == OperationalStatus.Up &&
+                        adapter.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                    .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses)
+                    .Where(address => address.Address.AddressFamily == AddressFamily.InterNetwork)
+                    .Select(address => address.Address.ToString()).Distinct();
+                Console.Error.WriteLine($"Laptop IPv4 addresses: {string.Join(", ", addresses)}. Use the appropriate LAN address in OpenCPN.");
+                if (networkSettings.Wait)
+                    Console.Error.WriteLine(networkSettings.Nmea0183Port is not null
+                        ? "Waiting for the first TCP client on either N2K or NMEA 0183 port before playback; Ctrl+C cancels."
+                        : "Waiting for the first TCP client before playback; Ctrl+C cancels.");
+            }
+        }
         using (transport)
-            await engine.RunAsync(records, token);
-        Console.Error.WriteLine($"Playback complete ({count} messages sent).");
+        {
+            if (controller is not null)
+                await new PlaybackConsoleControls(controller, Console.Error).RunAsync(engine, records, token);
+            else
+                await engine.RunAsync(records, token);
+        }
+        Console.Error.WriteLine(networkSettings is null
+            ? $"Playback complete ({count} messages sent)."
+            : $"Playback complete ({count} PGNs emitted).");
+        if (networkTransport is TcpBroadcastTransport tcp)
+            Console.Error.WriteLine($"N2K TCP delivered {tcp.DeliveredFrames} frames across clients; clients receive only records after connecting.");
+        if (nmea0183Transport is TcpBroadcastTransport nmeaTcp)
+            Console.Error.WriteLine($"NMEA 0183 TCP delivered {nmeaTcp.DeliveredFrames} sentences across clients; clients receive only records after connecting.");
         return 0;
     }
     catch (OperationCanceledException)
     {
-        Console.Error.WriteLine($"Playback cancelled ({count} messages sent).");
+        Console.Error.WriteLine(networkSettings is null
+            ? $"Playback cancelled ({count} messages sent)."
+            : $"Playback cancelled ({count} PGNs emitted).");
         return 0;
     }
     catch (Exception ex)
     {
         Console.Error.WriteLine($"error: {ex.Message}");
         return 1;
+    }
+
+    void ReportNetworkEndpoint(NetworkOptions settings, string formatLabel, int networkPort)
+    {
+        Console.Error.WriteLine(settings.Protocol == "udp"
+            ? $"{formatLabel}: UDP destination {settings.Address}:{networkPort}, interface {settings.LocalInterface?.ToString() ?? "OS routing"}."
+            : $"{formatLabel}: TCP listener {settings.Address}:{networkPort}.");
     }
 }
 

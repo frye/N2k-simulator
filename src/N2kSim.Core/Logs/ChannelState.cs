@@ -21,4 +21,10 @@ public sealed class ChannelState
     public bool TryGet(int channel, out double value) => _values.TryGetValue(channel, out value);
 
     public double? Get(int channel) => _values.TryGetValue(channel, out var value) ? value : null;
+
+    internal LogRecord Snapshot(DateTime utc)
+    {
+        var raw = utc.ToOADate();
+        return new LogRecord(raw, new Dictionary<int, double>(_values) { [Channels.Utc] = raw });
+    }
 }

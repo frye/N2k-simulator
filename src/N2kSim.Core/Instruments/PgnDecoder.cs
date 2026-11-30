@@ -30,15 +30,22 @@ public static class PgnDecoder
 
     private static IReadOnlyList<InstrumentReading> DecodeSystemTime(ReadOnlySpan<byte> data, DateTime receivedUtc)
     {
+        var utc = DecodeSystemTimeUtc(data);
+        return utc is { } value
+            ? [Reading(InstrumentCatalog.SystemTime, null, value.ToString("HH:mm:ss", CultureInfo.InvariantCulture), receivedUtc)]
+            : [];
+    }
+
+    public static DateTime? DecodeSystemTimeUtc(ReadOnlySpan<byte> data)
+    {
         if (data.Length < 8)
-            return [];
+            return null;
         var days = BinaryPrimitives.ReadUInt16LittleEndian(data[2..4]);
         var tenThousandths = BinaryPrimitives.ReadUInt32LittleEndian(data[4..8]);
         if (days == ushort.MaxValue || tenThousandths == uint.MaxValue)
-            return [];
+            return null;
 
-        var utc = UnixEpoch.AddDays(days).AddTicks(tenThousandths * TimeSpan.TicksPerMillisecond / 10);
-        return [Reading(InstrumentCatalog.SystemTime, null, utc.ToString("HH:mm:ss", CultureInfo.InvariantCulture), receivedUtc)];
+        return UnixEpoch.AddDays(days).AddTicks(tenThousandths * TimeSpan.TicksPerMillisecond / 10);
     }
 
     private static IReadOnlyList<InstrumentReading> DecodeRudder(ReadOnlySpan<byte> data, DateTime receivedUtc)
